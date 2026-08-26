@@ -6,14 +6,14 @@ This folder contains the final training and validation code for the ADPr predict
 
 ## Feature Categories (337 total)
 
-| Category | Features | Description |
-|----------|----------|-------------|
-| Amino acid composition | 20 | Frequency of each AA type in 51-residue window |
-| Physicochemical properties | 15 | Hydrophobicity, volume, charge, polarity, flexibility (5 stats each) |
-| Positional features | 255 | 5 physicochemical properties × 51 window positions |
-| BLOSUM62 conservation | 38 | Evolutionary conservation patterns |
-| AlphaFold pLDDT | 3 | Structural confidence scores |
-| InterPro domain | 5 | Distance to/overlap with functional domains |
+| Category                   | Features | Description                                                          |
+| -------------------------- | -------- | -------------------------------------------------------------------- |
+| Amino acid composition     | 20       | Frequency of each AA type in 51-residue window                       |
+| Physicochemical properties | 15       | Hydrophobicity, volume, charge, polarity, flexibility (5 stats each) |
+| Positional features        | 255      | 5 physicochemical properties × 51 window positions                  |
+| BLOSUM62 conservation      | 38       | Evolutionary conservation patterns                                   |
+| AlphaFold pLDDT            | 3        | Structural confidence scores                                         |
+| InterPro domain            | 5        | Distance to/overlap with functional domains                          |
 
 ## Training Data
 
@@ -24,19 +24,18 @@ This folder contains the final training and validation code for the ADPr predict
 
 ## Validation Datasets
 
-| Dataset | Samples | Source |
-|---------|---------|--------|
-| 2021-cells | 4,638 | Zhang et al. (cell-level ADPr) |
-| 2021-nc-HPF1 | 10,232 | Hu et al. (HPF1-dependent ADPr) |
-| 2016-nc | 1,676 | Dan et al. (nucleolar ADPr) |
+| Dataset      | Samples | Source                          |
+| ------------ | ------- | ------------------------------- |
+| 2021-cells   | 4,638   | Zhang et al. (cell-level ADPr)  |
+| 2021-nc-HPF1 | 10,232  | Hu et al. (HPF1-dependent ADPr) |
+| 2016-nc      | 1,676   | Dan et al. (nucleolar ADPr)     |
 
 ## Scripts
 
-| Script | Description |
-|--------|-------------|
+| Script                        | Description                                             |
+| ----------------------------- | ------------------------------------------------------- |
 | `01_feature_engineering.py` | Feature extraction functions (BLOSUM62, pLDDT, domains) |
-| `02_train_models.py` | Train 13 classifiers with default hyperparameters |
-| `03_evaluate_models.py` | Evaluate all models on 3 validation datasets |
-| `04_ensemble_comparison.py` | Compare 5 ensemble strategies |
-| `05_shap_analysis.py` | SHAP feature importance and interpretability |
-
+| `02_train_models.py`        | Train 13 classifiers with default hyperparameters       |
+| `03_evaluate_models.py`     | Evaluate all models on 3 validation datasets            |
+| `04_ensemble_comparison.py` | Compare 5 ensemble strategies                           |
+| `05_shap_analysis.py`       | SHAP feature importance and interpretability            |
