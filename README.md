@@ -18,7 +18,7 @@ This folder contains the final training and validation code for the ADPr predict
 ## Training Data
 
 - **Source**: 2018-cell_report, 2019-mcp, 2020-cell_report (human only)
-- **Samples**: 21,540 (5,487 positive / 16,053 negative)
+- **Samples**: 10,974 (5,487 positive / 5,487 negative)
 - **Negative samples**: Phosphorylation sites from mmc6.xlsx (2018-cell_report)
 - **Window size**: 51 residues (±25 around modification site)
 
