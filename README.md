@@ -24,11 +24,11 @@ This folder contains the final training and validation code for the ADPr predict
 
 ## Validation Datasets
 
-| Dataset      | Samples | Source                          |
-| ------------ | ------- | ------------------------------- |
-| 2021-cells   | 4,638   | Zhang et al. (cell-level ADPr)  |
-| 2021-nc-HPF1 | 10,232  | Hu et al. (HPF1-dependent ADPr) |
-| 2016-nc      | 1,676   | Dan et al. (nucleolar ADPr)     |
+| Dataset      | Samples | Source                                    |
+| ------------ | ------- | ----------------------------------------- |
+| 2021-cells   | 4,638   | Buch-Larsen SC et al. (cell-level ADPr)  |
+| 2021-nc-HPF1 | 10,232  | Hendriks IA et al. (HPF1-dependent ADPr) |
+| 2016-nc      | 1,676   | Martello R et al. (nucleolar ADPr)       |
 
 ## Scripts
 
