@@ -1,216 +1,188 @@
 # -*- coding: utf-8 -*-
 """
-Compare 5 Ensemble Methods for ADPr Prediction
-Average, Weighted, Top-3, Top-5, Median
+04 Ensemble comparison — five strategies, all with fixed members.
+
 """
-import pandas as pd
-import numpy as np
-import pickle
-import json
 import os
-from sklearn.metrics import roc_auc_score, f1_score, precision_score, recall_score, average_precision_score
+import pickle
 
-# ========== Configuration ==========
-DATA_DIR = r'E:\incoming\ADPr\high_quality_dataset_final'
-MODEL_DIR = r'E:\incoming\ADPr\ADPr_model_final\models'
-OUTPUT_DIR = r'E:\incoming\ADPr\ADPr_model_final\results'
-FIXED_THRESHOLD = 0.5
+import numpy as np
+import pandas as pd
+from sklearn.metrics import (balanced_accuracy_score, f1_score,
+                             matthews_corrcoef, precision_score, recall_score,
+                             roc_auc_score)
 
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+DATA_DIR = os.path.join(ROOT, 'data')
+MODEL_DIR = os.path.join(ROOT, 'models_balanced')
+RESULT_DIR = os.path.join(ROOT, 'results')
+CV_CSV = os.path.join(RESULT_DIR, '5fold_cv_training_results.csv')   # written by 02
 
-print("=" * 70)
-print("Ensemble Methods Comparison")
-print("=" * 70)
+META = ['protein_id', 'position', 'amino_acid', 'sequence_window', 'label']
+VAL_FILES = {'2021-Cells': '2021-cells_with_new_features.csv',
+             '2021-nc-HPF1': '2021-nc-HPF1_with_new_features.csv',
+             '2016-nc': '2016-nc_with_new_features.csv'}
+VAL_ORDER = ['2021-Cells', '2021-nc-HPF1', '2016-nc']
+THRESHOLD = 0.5
 
-# ========== 1. Load Validation Data ==========
-print("\n[1] Loading validation data...")
+ALL13 = ['XGBoost', 'LightGBM', 'CatBoost', 'GradientBoosting', 'RandomForest',
+         'ExtraTrees', 'Bagging', 'LogisticRegression', 'AdaBoost', 'SGD',
+         'DecisionTree', 'KNN', 'NaiveBayes']
+SCALED = {'KNN', 'LogisticRegression', 'SGD'}
+ORDER = ['Average', 'Weighted (CV AUC)', 'Median', 'Top-3 Average', 'Top-5 Average']
 
-val_files = {
-    '2021-cells': '2021-cells_with_new_features.csv',
-    '2021-nc-HPF1': '2021-nc-HPF1_with_new_features.csv',
-    '2016-nc': '2016-nc_with_new_features.csv',
-}
 
-val_data = {}
-for name, f in val_files.items():
-    path = os.path.join(DATA_DIR, f)
-    if os.path.exists(path):
-        df = pd.read_csv(path, low_memory=False)
-        val_data[name] = df
-        print(f"  Loaded {name}: {len(df)} samples")
+def _clean(X):
+    return np.nan_to_num(np.where(np.isinf(X), np.nan, X), nan=0.0)
 
-# ========== 2. Prepare Features ==========
-print("\n[2] Preparing features...")
 
-meta = ['protein_id', 'position', 'amino_acid', 'label', 'study', 'sequence_window']
-train_cols_all = [c for c in val_data[list(val_data.keys())[0]].columns if c not in meta]
+def load_pool():
+    """21,540-row training pool + the 337 shared feature columns (train order)."""
+    train = pd.read_csv(os.path.join(DATA_DIR, 'train_features_with_new.csv'), low_memory=False)
+    orig = pd.read_csv(os.path.join(DATA_DIR, 'train_features.csv'), low_memory=False)
+    train['protein_id'] = orig['protein_id'].values
+    train['position'] = orig['position'].values
+    train = train[train['label'].isin([0, 1])]
+    all_feat = [c for c in train.columns if c not in META]
+    tv = pd.read_csv(os.path.join(DATA_DIR, VAL_FILES['2021-Cells']), low_memory=False)
+    val_feat = [c for c in tv.columns if c not in META]
+    feat = [c for c in all_feat if c in val_feat]
+    return train, feat
 
-# Get common features across all validation sets
-val_all_cols = set()
-for df in val_data.values():
-    val_cols = [c for c in df.columns if c not in meta + ['study']]
-    val_all_cols.update(val_cols)
-common_cols = [c for c in train_cols_all if c in val_all_cols]
 
-print(f"  Common features: {len(common_cols)}")
+def load_val(feat):
+    out = {}
+    for tag, f in VAL_FILES.items():
+        df = pd.read_csv(os.path.join(DATA_DIR, f), low_memory=False)
+        df = df[df['label'].isin([0, 1])]
+        out[tag] = (_clean(df[feat].values.astype(float)), df['label'].values.astype(int))
+    return out
 
-# ========== 3. Load Models ==========
-print("\n[3] Loading models...")
 
-model_files = {
-    'XGBoost': 'model_XGBoost.pkl',
-    'LightGBM': 'model_LightGBM.pkl',
-    'CatBoost': 'model_CatBoost.pkl',
-    'GradientBoosting': 'model_GradientBoosting.pkl',
-    'RandomForest': 'model_RandomForest.pkl',
-    'ExtraTrees': 'model_ExtraTrees.pkl',
-    'AdaBoost': 'model_AdaBoost.pkl',
-    'KNN': 'model_KNN.pkl',
-    'NaiveBayes': 'model_NaiveBayes.pkl',
-    'SGD': 'model_SGD.pkl',
-    'LogisticRegression': 'model_LogisticRegression.pkl',
-    'Bagging': 'model_Bagging.pkl',
-}
+def metrics(y_true, prob, thr=THRESHOLD):
+    pred = (prob >= thr).astype(int)
+    tn = int(((y_true == 0) & (pred == 0)).sum())
+    fp = int(((y_true == 0) & (pred == 1)).sum())
+    return {
+        'AUC': roc_auc_score(y_true, prob),
+        'F1': f1_score(y_true, pred, zero_division=0),
+        'Precision': precision_score(y_true, pred, zero_division=0),
+        'Recall': recall_score(y_true, pred, zero_division=0),
+        'Specificity': tn / (tn + fp) if (tn + fp) else float('nan'),
+        'MCC': matthews_corrcoef(y_true, pred),
+        'Balanced_Accuracy': balanced_accuracy_score(y_true, pred),
+    }
 
-models = {}
-for name, f in model_files.items():
-    path = os.path.join(MODEL_DIR, f)
-    if os.path.exists(path):
-        with open(path, 'rb') as fh:
-            model = pickle.load(fh)
-        if hasattr(model, 'predict_proba'):
-            models[name] = model
-            print(f"  Loaded {name}")
 
-print(f"  Total models: {len(models)}")
+# ---------- data & probabilities ----------
+train, feat = load_pool()
+del train                                    # pool columns only define the feature set
+val = load_val(feat)
 
-# ========== 4. Get Predictions from All Models ==========
-print("\n[4] Getting predictions from all models...")
+proba = {}
+for name in ALL13:
+    with open(os.path.join(MODEL_DIR, 'model_%s.pkl' % name), 'rb') as fh:
+        m = pickle.load(fh)
+    sc = None
+    if name in SCALED:
+        sp_path = os.path.join(MODEL_DIR, 'scaler_%s.pkl' % name)
+        if os.path.exists(sp_path):
+            with open(sp_path, 'rb') as fh:
+                sc = pickle.load(fh)
+    proba[name] = {}
+    for tag in VAL_ORDER:
+        X = val[tag][0]
+        proba[name][tag] = m.predict_proba(sc.transform(X) if sc else X)[:, 1]
+    print('scored %s' % name)
 
-results = {}
-for val_name, df in val_data.items():
-    print(f"\n  --- {val_name} ---")
-    
-    X_val = df[common_cols].fillna(0).values
-    y_val = df['label'].values
-    
-    probs = {}
-    for name, model in models.items():
-        probs[name] = model.predict_proba(X_val)[:, 1]
-    
-    # Method 1: Average probabilities (equal weight)
-    avg_prob = np.mean(list(probs.values()), axis=0)
-    
-    # Method 2: Weighted average (by AUC on this validation set)
-    weights = {}
-    for name in models:
-        weights[name] = roc_auc_score(y_val, probs[name])
-    total_w = sum(weights.values())
-    weighted_prob = sum(probs[n] * weights[n] / total_w for n in models)
-    
-    # Method 3: Top 3 models (XGBoost, CatBoost, GradientBoosting)
-    top3_prob = (probs['XGBoost'] + probs['CatBoost'] + probs['GradientBoosting']) / 3
-    
-    # Method 4: Top 5 models
-    top5_names = ['XGBoost', 'CatBoost', 'ExtraTrees', 'GradientBoosting', 'LogisticRegression']
-    top5_prob = sum(probs[n] for n in top5_names) / len(top5_names)
-    
-    # Method 5: Median
-    median_prob = np.median(list(probs.values()), axis=0)
-    
-    # Evaluate each ensemble method
-    results[val_name] = {}
-    for method_name, prob in [
-        ('Average', avg_prob),
-        ('Weighted', weighted_prob),
-        ('Top3', top3_prob),
-        ('Top5', top5_prob),
-        ('Median', median_prob),
-    ]:
-        y_pred = (prob >= FIXED_THRESHOLD).astype(int)
-        
+# ---------- fixed members from the training CV ranking (written by 02) ----------
+cv = pd.read_csv(CV_CSV).set_index('Model')['CV AUC']
+rank = sorted(ALL13, key=lambda n: -float(cv[n]))
+top3, top5 = rank[:3], rank[:5]
+print('\nTraining CV ranking: %s' % ' > '.join(rank[:6]))
+print('Top-3 = %s | Top-5 = %s' % (top3, top5))
+
+weights = {n: float(cv[n]) / float(sum(cv[k] for k in ALL13)) for n in ALL13}
+
+
+def strategy_prob(strat, tag):
+    if strat == 'Average':
+        return np.mean([proba[n][tag] for n in ALL13], axis=0), ALL13
+    if strat == 'Weighted (CV AUC)':
+        return sum(weights[n] * proba[n][tag] for n in ALL13), ALL13
+    if strat == 'Median':
+        return np.median([proba[n][tag] for n in ALL13], axis=0), ALL13
+    if strat == 'Top-3 Average':
+        return np.mean([proba[n][tag] for n in top3], axis=0), top3
+    if strat == 'Top-5 Average':
+        return np.mean([proba[n][tag] for n in top5], axis=0), top5
+    raise ValueError(strat)
+
+
+# ---------- single-model anchor: CV rank-1 (same validation-free rule) ----------
+cv_top1 = rank[0]
+single_metrics = {}
+for tag in VAL_ORDER:
+    single_metrics[tag] = metrics(val[tag][1], proba[cv_top1][tag])
+
+# ---------- compute the five strategies ----------
+rows = []
+for strat in ORDER:
+    acc = {k: [] for k in ['AUC', 'F1', 'Precision', 'Recall', 'Specificity',
+                           'MCC', 'Balanced_Accuracy']}
+    sel = None
+    for tag in VAL_ORDER:
+        p, sel = strategy_prob(strat, tag)
+        yv = val[tag][1]
+        mm = metrics(yv, p)
+        for k in acc:
+            acc[k].append(mm[k])
+        rows.append({'Ensemble': strat, 'Dataset': tag, 'Members': ','.join(sel),
+                     'n_members': len(sel), **mm,
+                     'single_%s_AUC' % cv_top1: single_metrics[tag]['AUC'],
+                     'dAUC_vs_single': mm['AUC'] - single_metrics[tag]['AUC']})
+    avg = {k: float(np.mean(v)) for k, v in acc.items()}
+    rows.append({'Ensemble': strat, 'Dataset': '3 datasets', 'Members': ','.join(sel),
+                 'n_members': len(sel), **avg,
+                 'single_%s_AUC' % cv_top1: float(np.mean([single_metrics[t]['AUC']
+                                                           for t in VAL_ORDER])),
+                 'dAUC_vs_single': float('nan')})
+
+new = pd.DataFrame(rows)
+out_csv = os.path.join(RESULT_DIR, 'ensemble_5strategies_fixed_members.csv')
+new.to_csv(out_csv, index=False, float_format='%.6f')
+print('\nSaved %s' % out_csv)
+
+# ---------- console report ----------
+piv = new.set_index(['Ensemble', 'Dataset'])
+print('\n' + '=' * 108)
+print('Ensemble performance (fixed members; threshold %.1f)' % THRESHOLD)
+print('=' * 108)
+print('  %-20s %-12s %8s %8s %8s %8s %8s %8s %8s' %
+      ('Ensemble', 'Dataset', 'AUC', 'F1', 'Prec', 'Rec', 'Spec', 'MCC', 'BACC'))
+for strat in ORDER:
+    for ds in VAL_ORDER + ['3 datasets']:
         try:
-            auc = roc_auc_score(y_val, prob)
-        except:
-            auc = float("nan")
-        
-        results[val_name][method_name] = {
-            'AUC': round(auc, 4),
-            'F1': round(f1_score(y_val, y_pred, zero_division=0), 4),
-            'Precision': round(precision_score(y_val, y_pred, zero_division=0), 4),
-            'Recall': round(recall_score(y_val, y_pred, zero_division=0), 4),
-            'Specificity': round(recall_score(y_val, y_pred, pos_label=0, zero_division=0), 4),
-        }
-    
-    # Also get XGBoost single model performance for comparison
-    xgb_prob = probs['XGBoost']
-    xgb_pred = (xgb_prob >= FIXED_THRESHOLD).astype(int)
-    results[val_name]['XGBoost_single'] = {
-        'AUC': round(roc_auc_score(y_val, xgb_prob), 4),
-        'F1': round(f1_score(y_val, xgb_pred, zero_division=0), 4),
-        'Precision': round(precision_score(y_val, xgb_pred, zero_division=0), 4),
-        'Recall': round(recall_score(y_val, xgb_pred, zero_division=0), 4),
-        'Specificity': round(recall_score(y_val, xgb_pred, pos_label=0, zero_division=0), 4),
-    }
+            r = piv.loc[(strat, ds)]
+        except KeyError:
+            continue
+        print('  %-20s %-12s %8.4f %8.4f %8.4f %8.4f %8.4f %8.4f %8.4f' %
+              (strat, ds, r['AUC'], r['F1'], r['Precision'], r['Recall'],
+               r['Specificity'], r['MCC'], r['Balanced_Accuracy']))
 
-# ========== 5. Print Results ==========
-print("\n" + "=" * 70)
-print("Ensemble Methods Comparison Results")
-print("=" * 70)
+print('\n' + '=' * 108)
+print('Gain over the single best model under the same rule (CV rank-1 = %s)' % cv_top1)
+print('=' * 108)
+print('  %-18s %-12s %s' % ('Strategy', 'Dataset', 'd(AUC) vs single'))
+for strat in ORDER:
+    for ds in VAL_ORDER:
+        r = piv.loc[(strat, ds)]
+        print('  %-18s %-12s %+0.4f' % (strat, ds, r['dAUC_vs_single']))
+    r = piv.loc[(strat, '3 datasets')]
+    print('  %-18s %-12s %+0.4f   (mean over datasets)' % (strat, '3 datasets', r['dAUC_vs_single']))
 
-for method_name in ['Average', 'Weighted', 'Top3', 'Top5', 'Median']:
-    print(f"\n{method_name}:")
-    for val_name in ['2021-cells', '2021-nc-HPF1', '2016-nc']:
-        m = results[val_name][method_name]
-        print(f"  {val_name}: AUC={m['AUC']:.4f}  F1={m['F1']:.4f}  Precision={m['Precision']:.4f}  Recall={m['Recall']:.4f}  Specificity={m['Specificity']:.4f}")
-
-# Compare with single best model (XGBoost)
-print("\n" + "=" * 70)
-print("Comparison with Single Best Model (XGBoost)")
-print("=" * 70)
-
-for val_name in ['2021-cells', '2021-nc-HPF1', '2016-nc']:
-    print(f"\n{val_name}:")
-    single = results[val_name]['XGBoost_single']
-    print(f"  {'XGBoost_single':15} AUC={single['AUC']:.4f}  F1={single['F1']:.4f}")
-    for method_name in ['Average', 'Weighted', 'Top3', 'Top5', 'Median']:
-        m = results[val_name][method_name]
-        print(f"  {method_name:15} AUC={m['AUC']:.4f}  F1={m['F1']:.4f}")
-
-# ========== 6. Calculate Average Across Datasets ==========
-print("\n" + "=" * 70)
-print("Average Performance Across 3 Validation Datasets")
-print("=" * 70)
-
-avg_by_method = {}
-for method_name in ['XGBoost_single', 'Average', 'Weighted', 'Top3', 'Top5', 'Median']:
-    aucs = [results[v][method_name]['AUC'] for v in ['2021-cells', '2021-nc-HPF1', '2016-nc']]
-    f1s = [results[v][method_name]['F1'] for v in ['2021-cells', '2021-nc-HPF1', '2016-nc']]
-    avg_by_method[method_name] = {
-        'Avg_AUC': round(np.mean(aucs), 4),
-        'Avg_F1': round(np.mean(f1s), 4)
-    }
-
-avg_df = pd.DataFrame(avg_by_method).T
-avg_df = avg_df.sort_values('Avg_AUC', ascending=False)
-print(avg_df.to_string())
-
-# ========== 7. Save Results ==========
-print("\n[7] Saving results...")
-
-# Save detailed results
-with open(os.path.join(OUTPUT_DIR, 'ensemble_comparison.json'), 'w') as f:
-    json.dump(results, f, indent=2)
-
-# Save average results
-avg_df.to_csv(os.path.join(OUTPUT_DIR, 'ensemble_average.csv'))
-
-print(f"\nResults saved to: {OUTPUT_DIR}")
-
-# ========== 8. Summary ==========
-print("\n" + "=" * 70)
-print("Summary")
-print("=" * 70)
-print(f"  Best ensemble method: {avg_df.index[0]} (Avg AUC: {avg_df['Avg_AUC'].max():.4f})")
-print(f"  Improvement over XGBoost_single: {avg_df['Avg_AUC'].max() - avg_df.loc['XGBoost_single', 'Avg_AUC']:.4f}")
-print(f"  Fixed threshold: {FIXED_THRESHOLD}")
+sm = {t: single_metrics[t]['AUC'] for t in VAL_ORDER}
+print('\n  single %s AUC: %.4f / %.4f / %.4f (three datasets)'
+      % (cv_top1, sm['2021-Cells'], sm['2021-nc-HPF1'], sm['2016-nc']))
+print('\nDONE!')
