@@ -36,10 +36,16 @@ interpretable features in 8 blocks.
 ## Scripts
 
 | Script | Description |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `01_feature_engineering.py` | Feature-construction functions (337 features, 8 blocks) |
-| `02_train_models.py` | Train the 13 classifiers with the hyperparameters on the balanced 10,974 set (seed 42). |
-| `03_evaluate_models.py` | Score the models on the three validation datasets |
-| `04_ensemble_comparison.py` | Five ensemble strategies: Average / Weighted / Median / Top-3 / Top-5 averages |
-| `05_shap_analysis.py` | SHAP / importance on models |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `01_feature_engineering.py` | Feature-construction functions for the 337 features in 8 blocks. |
+| `02_train_models.py` | Train the 13 classifiers on the balanced 10,974-site set with fixed hyperparameters (seed 42). |
+| `03_evaluate_models.py` | Score the trained models on the three validation datasets. |
+| `04_ensemble_comparison.py` | Compare the five ensemble strategies: average, weighted, median, top-3 and top-5 averages. |
+| `05_shap_analysis.py` | Compute SHAP values and feature importances for the fitted models. |
+| `06_a-feature_block_ablation.py` | Refit XGBoost with one feature block removed at a time to score each block's contribution on the validation sets. |
+| `06_b-reduced_validation.py` | Re-score the published model without retraining on the overlap-controlled and protein-disjoint evaluation sets. |
+| `07_central_residue_ablation.py` | Test whether central-residue identity drives the predictions. |
+| `08_independence.py` | Recompute the protein-disjoint and full-candidate-pool protocols from the original data. |
+| `09_lr_baseline.py` | Logistic-regression baseline under the published pipeline for the 20-, 30- and 337-feature sets. |
+| `10_shap_dependence.py` | Directional SHAP dependence of `near_dom` across the six tree-based models on the pooled validation samples. |
 

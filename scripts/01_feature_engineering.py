@@ -46,7 +46,11 @@ W -3 -2 -4 -4 -2 -2 -3 -2 -2 -3 -2 -3 -2 1 -4 -3 -2 11 2 -3
 Y -2 -2 -2 -3 -2 -1 -2 -3 2 -1 -1 -2 -1 3 -3 -2 -2 2 7 -2
 V 0 -3 -3 -3 -1 -2 -2 -3 -3 3 1 -2 1 -1 -2 -2 0 -3 -2 4""".strip().split('\n'):
     parts = line.split()
-    BLOSUM62[parts[0]] = {a: int(parts[i+1]) for i, a in enumerate('ACDEFGHIKLMNPQRSTVWY')}
+    # NOTE (revision 2): the numeric rows above follow the canonical BLOSUM62 residue
+    # order ARNDCQEGHILKMFPSTWYV; column labels must use the same order. The original
+    # release used the alphabetical order ACDEFGHIKLMNPQRSTVWY here, which mislabelled
+    # the scores for 260 of the 400 residue pairs (e.g. R->R returned -2 instead of +5).
+    BLOSUM62[parts[0]] = {a: int(parts[i+1]) for i, a in enumerate('ARNDCQEGHILKMFPSTWYV')}
 
 STANDARD_AA = 'ACDEFGHIKLMNPQRSTVWY'
 
